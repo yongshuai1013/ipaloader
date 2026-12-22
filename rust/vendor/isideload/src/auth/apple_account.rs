@@ -91,6 +91,7 @@ pub struct SMSTwoFactorError {
 enum SmsSendOutcome {
     Sent,
     ActiveChallenge,
+    BlockedByApple,
     ServiceError(SMSTwoFactorError),
 }
 
@@ -502,6 +503,10 @@ impl AppleAccount {
             SmsSendOutcome::ActiveChallenge => {
                 info!("SMS 2FA challenge already active, proceeding to verification");
             }
+            SmsSendOutcome::BlockedByApple => {
+                warn!("Apple blocked SMS 2FA; falling back to trusted-device verification");
+                return Ok(LoginState::NeedsDevice2FA);
+            }
             SmsSendOutcome::ServiceError(error) => {
                 if error.code == "-28248" {
                     warn!("{} - {}", error.title, error.message);
@@ -591,6 +596,13 @@ impl AppleAccount {
     ) -> Result<SmsSendOutcome, Report> {
         if (200..300).contains(&status) {
             return Ok(SmsSendOutcome::Sent);
+        }
+
+        // Some Apple endpoints reject the SMS-send request with an empty
+        // 403 even though trusted-device verification is still available.
+        // Restrict the fallback to that exact response; surface other errors.
+        if status == 403 && text.trim().is_empty() {
+            return Ok(SmsSendOutcome::BlockedByApple);
         }
 
         if let Some(error) = Self::parse_sms_service_error(text) {

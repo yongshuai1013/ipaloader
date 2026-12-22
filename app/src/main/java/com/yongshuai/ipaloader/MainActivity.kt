@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -42,6 +43,8 @@ class MainActivity : Activity() {
     private lateinit var rememberCheck: CheckBox
     private lateinit var loginButton: Button
     private lateinit var logButton: Button
+    private lateinit var anisetteBackendButton: Button
+    private var anisetteBackend: String = "windows"
     private lateinit var accountText: TextView
     private lateinit var teamText: TextView
     private lateinit var logoutButton: Button
@@ -60,6 +63,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        anisetteBackend = getSharedPreferences("ipaloader_settings", MODE_PRIVATE)
+            .getString("anisette_backend", "windows")
+            ?.takeIf { it == "windows" || it == "macos" }
+            ?: "windows"
+        persistAnisetteBackend()
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -108,6 +117,10 @@ class MainActivity : Activity() {
                 startActivity(Intent(this@MainActivity, LogActivity::class.java))
             }
         }
+        anisetteBackendButton = Button(this).apply {
+            setOnClickListener { showAnisetteBackendPicker() }
+        }
+        updateAnisetteBackendButton()
 
         accountText = TextView(this).apply { textSize = 18f }
         teamText = TextView(this).apply { textSize = 16f }
@@ -127,6 +140,7 @@ class MainActivity : Activity() {
         layout.addView(statusText)
         layout.addView(progressBar)
         layout.addView(logButton)
+        layout.addView(anisetteBackendButton)
         layout.addView(loginForm)
         layout.addView(accountBox)
 
@@ -202,6 +216,49 @@ class MainActivity : Activity() {
             }
             runOnUiThread { onRestoreResult(result) }
         }.start()
+    }
+
+    private fun updateAnisetteBackendButton() {
+        val label = if (anisetteBackend == "macos") {
+            getString(R.string.anisette_backend_macos)
+        } else {
+            getString(R.string.anisette_backend_windows)
+        }
+        anisetteBackendButton.text = getString(R.string.anisette_backend_button, label)
+    }
+
+    private fun persistAnisetteBackend() {
+        getSharedPreferences("ipaloader_settings", MODE_PRIVATE)
+            .edit().putString("anisette_backend", anisetteBackend).apply()
+        runCatching {
+            val dir = File(filesDir, "core")
+            dir.mkdirs()
+            val target = File(dir, "anisette_backend")
+            val temp = File(dir, "anisette_backend.tmp")
+            temp.writeText(anisetteBackend)
+            if (!temp.renameTo(target)) {
+                target.writeText(anisetteBackend)
+                temp.delete()
+            }
+        }
+    }
+
+    private fun showAnisetteBackendPicker() {
+        val labels = arrayOf(
+            getString(R.string.anisette_backend_windows),
+            getString(R.string.anisette_backend_macos)
+        )
+        val checked = if (anisetteBackend == "macos") 1 else 0
+        AlertDialog.Builder(this)
+            .setTitle(R.string.anisette_backend_title)
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                anisetteBackend = if (which == 1) "macos" else "windows"
+                persistAnisetteBackend()
+                updateAnisetteBackendButton()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     // -- Tab menu ---------------------------------------------------------

@@ -11,8 +11,8 @@ android {
         applicationId = "com.yongshuai.ipaloader"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "0.6.9"
+        versionCode = 27
+        versionName = "0.7.1"
         ndk {
             abiFilters += "arm64-v8a"
         }

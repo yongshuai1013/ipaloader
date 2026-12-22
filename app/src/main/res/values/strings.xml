@@ -29,6 +29,12 @@
     <string name="error_unknown">登入失敗：%1$s</string>
     <string name="error_panic">內部錯誤（已記錄日誌）</string>
 
+    <string name="anisette_backend_button">遠端 Anisette：%1$s（點此切換）</string>
+    <string name="anisette_backend_title">選擇遠端 Anisette 環境</string>
+    <string name="anisette_backend_message">選擇後會套用於下一次登入、恢復或簽名作業。切換環境時會重新建立該環境的 Anisette provisioning 狀態。</string>
+    <string name="anisette_backend_windows">Windows</string>
+    <string name="anisette_backend_macos">macOS</string>
+
     <string name="view_log">日誌</string>
     <string name="log_page_title">日誌</string>
     <string name="copy_all">複製全部</string>

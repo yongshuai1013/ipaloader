@@ -26,7 +26,7 @@ use crate::auth::grandslam::GrandSlam;
 use crate::util::plist::PlistDataExtract;
 use crate::util::storage::{SideloadingStorage, new_storage};
 
-pub const DEFAULT_ANISETTE_V3_URL: &str = "https://ani.iloader.app";
+pub const DEFAULT_ANISETTE_V3_URL: &str = "https://anisette-server-rs-latest-x3jx.onrender.com";
 pub const ANISETTE_STATE_KEY: &str = "anisette_state";
 
 pub struct RemoteV3AnisetteProvider {
@@ -37,6 +37,7 @@ pub struct RemoteV3AnisetteProvider {
     client: reqwest_middleware::ClientWithMiddleware,
     websocket_proxy: Option<String>,
     client_info_override: Option<AnisetteClientInfo>,
+    backend: Option<String>,
 }
 
 impl RemoteV3AnisetteProvider {
@@ -59,6 +60,7 @@ impl RemoteV3AnisetteProvider {
             client: Self::build_reqwest_client(None)?,
             websocket_proxy: None,
             client_info_override: None,
+            backend: None,
         })
     }
 
@@ -116,6 +118,23 @@ impl RemoteV3AnisetteProvider {
         self.client_info_override = client_info_override;
         self
     }
+
+    /// Select a server-side V3 backend (for example `windows` or `macos`).
+    /// `None` leaves the server's configured default in place.
+    pub fn set_backend(mut self, backend: Option<&str>) -> RemoteV3AnisetteProvider {
+        self.backend = backend
+            .filter(|value| matches!(*value, "android" | "macos" | "windows"))
+            .map(str::to_owned);
+        self
+    }
+
+    fn endpoint_url(&self, path: &str) -> String {
+        let url = format!("{}/{}", self.url.trim_end_matches('/'), path.trim_start_matches('/'));
+        match self.backend.as_deref() {
+            Some(backend) => format!("{url}?backend={backend}"),
+            None => url,
+        }
+    }
 }
 
 #[cfg_attr(feature = "wasm", async_trait::async_trait(?Send))]
@@ -135,7 +154,7 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
         }
         let info = self
             .client
-            .get(format!("{}/v3/client_info", self.url))
+            .get(self.endpoint_url("v3/client_info"))
             .send()
             .await
             .context("Failed to request /v3/client_info from anisette server")?
@@ -178,7 +197,7 @@ impl RemoteV3AnisetteProvider {
 
         let headers = self
             .client
-            .post(format!("{}/v3/get_headers", self.url))
+            .post(self.endpoint_url("v3/get_headers"))
             .header(CONTENT_TYPE, "application/json")
             .body(body.to_string())
             .send()
@@ -237,7 +256,13 @@ impl RemoteV3AnisetteProvider {
         let state = self.state.as_mut().ok_or_report()?;
         if !state.is_provisioned() {
             info!("Provisioning required...");
-            Self::provision(state, gs, &self.url, self.websocket_proxy.as_deref())
+            Self::provision(
+                state,
+                gs,
+                &self.url,
+                self.backend.as_deref(),
+                self.websocket_proxy.as_deref(),
+            )
                 .await
                 .context("Failed to provision")?;
         }
@@ -279,12 +304,14 @@ impl RemoteV3AnisetteProvider {
         state: &mut AnisetteState,
         gs: &Arc<GrandSlam>,
         url: &str,
+        backend: Option<&str>,
         proxy_url: Option<&str>,
     ) -> Result<(), Report> {
         let start_provisioning = gs.get_url("midStartProvisioning")?;
         let end_provisioning = gs.get_url("midFinishProvisioning")?;
 
-        let websocket_url = format!("{}/v3/provisioning_session", url)
+        let backend_query = backend.map(|value| format!("?backend={value}")).unwrap_or_default();
+        let websocket_url = format!("{}/v3/provisioning_session{}", url.trim_end_matches('/'), backend_query)
             .replace("https://", "wss://")
             .replace("http://", "ws://");
 

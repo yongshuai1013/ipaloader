@@ -39,20 +39,14 @@ use jni::{JNIEnv, JavaVM};
 use rootcause::prelude::*;
 use rootcause::Report;
 
-/// Remote anisette (v3) server. 0.6.7: iloader's own server — the
-/// upstream isideload default. The M2-era pairing (ani2.stikstore.app
-/// plus the forced Mac15,7 client-info override) stopped passing
-/// Apple's SRP edge on 2026-11-17: initial login came back ec=-1
-/// "Unexpected response from IDMS Server" while iloader's current
-/// combination (this server + the server's own reported client
-/// info) logged in fine on the same account and network.
-const ANISETTE_URL: &str = "https://ani.iloader.app";
+/// Remote Anisette V3 server. Uses the Render deployment of
+/// fdkevin0/anisette-server-rs (stateless V3 mode).
+const ANISETTE_URL: &str = "https://anisette-server-rs-latest-x3jx.onrender.com";
 
-/// Storage marker for the 0.6.7 anisette origin switch: the stored
-/// anisette state was provisioned against the old server and must
-/// not be carried to the new one (see anisette_provider).
+/// Storage marker for the selected Anisette server/backend. Provisioning
+/// state is backend-local, so clear it when the selected backend changes.
 const ANISETTE_ORIGIN_KEY: &str = "anisette_origin";
-const ANISETTE_ORIGIN: &str = "iloader-v1";
+const ANISETTE_ORIGIN_PREFIX: &str = "fdkevin-anisette-server-rs-render";
 
 const SESSION_EMAIL_KEY: &str = "session_email";
 const SESSION_SPD_KEY: &str = "session_spd";
@@ -267,20 +261,23 @@ fn session_storage(files_dir: &str) -> FsStorage {
 
 fn anisette_provider(files_dir: &str) -> Result<RemoteV3AnisetteProvider, Report> {
     let storage = session_storage(files_dir);
-    // 0.6.7 one-time reset: the stored anisette state was provisioned
-    // against ani2.stikstore.app; provisioning state is server-local,
-    // so drop it once and let the new server provision fresh. The
-    // account session keys are separate and untouched.
-    if storage.retrieve(ANISETTE_ORIGIN_KEY).ok().flatten().as_deref() != Some(ANISETTE_ORIGIN) {
+    let backend = std::fs::read_to_string(core_dir(files_dir).join("anisette_backend"))
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| matches!(value.as_str(), "windows" | "macos"))
+        .unwrap_or_else(|| "windows".to_string());
+    let origin = format!("{}-{backend}-v1", ANISETTE_ORIGIN_PREFIX);
+
+    // Provisioning state belongs to one backend. On a backend change,
+    // clear only that cached state; the Apple account session is separate.
+    if storage.retrieve(ANISETTE_ORIGIN_KEY).ok().flatten().as_deref() != Some(origin.as_str()) {
         let _ = storage.delete(ANISETTE_STATE_KEY);
-        let _ = storage.store(ANISETTE_ORIGIN_KEY, ANISETTE_ORIGIN);
+        let _ = storage.store(ANISETTE_ORIGIN_KEY, &origin);
     }
-    // 0.6.7: no client-info override — the provider fetches the
-    // client info from the anisette server itself (/v3/client_info),
-    // the combination iloader ships and Apple currently accepts.
-    // The M2-era forced Mac15,7 claim sat on top of a Sierra ADI's
-    // data; that mismatch is what IDMS rejected (see ANISETTE_URL).
-    RemoteV3AnisetteProvider::new(ANISETTE_URL, Box::new(storage), "0".to_string())
+    // No client-info override: the provider fetches matching metadata
+    // from the selected backend's /v3/client_info endpoint.
+    Ok(RemoteV3AnisetteProvider::new(ANISETTE_URL, Box::new(storage), "0".to_string())?
+        .set_backend(Some(&backend)))
 }
 
 fn save_session(files_dir: &str, account: &AppleAccount) -> Result<(), Report> {
