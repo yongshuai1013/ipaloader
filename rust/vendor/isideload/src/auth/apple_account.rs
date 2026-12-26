@@ -27,6 +27,25 @@ use sha2::{Digest, Sha256};
 use srp::{ClientVerifier, groups::G2048};
 use tracing::{debug, error, info, warn};
 
+/// The app the password exchange (`init`, `complete`) says it comes from.
+/// Since 2026-12-25 Apple answers an `init` that names none with -20970,
+/// "Your account information was entered incorrectly", whatever the address:
+/// it does not look the account up. With a name in either header, any name,
+/// it does. The other requests are read without one, so they are sent as
+/// before. (Same fix as SideInstaller 2.7.1, issue #260.)
+fn app_headers() -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "X-Apple-I-Client-Bundle-Id",
+        HeaderValue::from_static("com.yongshuai.ipaloader"),
+    );
+    headers.insert(
+        "X-Apple-Client-App-Name",
+        HeaderValue::from_static("ipaloader"),
+    );
+    headers
+}
+
 pub struct AppleAccount {
     pub email: String,
     pub spd: Option<plist::Dictionary>,
@@ -855,7 +874,7 @@ impl AppleAccount {
 
         debug!("Sending proof login request");
 
-        let mut close_headers = HeaderMap::new();
+        let mut close_headers = app_headers();
         close_headers.insert("Connection", HeaderValue::from_static("close"));
 
         let response2 = self
@@ -1059,7 +1078,7 @@ impl AppleAccount {
 
         Ok(self
             .grandslam_client
-            .plist_request(gs_service_url, &req1, None, self.err_429_retries)
+            .plist_request(gs_service_url, &req1, Some(app_headers()), self.err_429_retries)
             .await
             .context("Failed to send initial login request")?)
     }
